@@ -104,6 +104,70 @@ def panel(children):
     return html.Div(children, style={"background": "white", "border": "1px solid #dfe8e0", "borderRadius": "8px", "padding": "8px", "flex": "1", "minWidth": "320px"})
 
 
+
+FIND_STYLE = {"fontSize": "13.5px", "borderLeft": "4px solid " + GREEN, "background": "#f4f9f4",
+              "padding": "8px 10px", "margin": "0 8px 8px", "minHeight": "58px"}
+
+
+def _band_means(d, col):
+    return d.groupby("cgpa_band")[col].mean().reindex(BANDS)
+
+
+def finding_q1(d):
+    shares = (d["cgpa_band"].value_counts(normalize=True).reindex(BANDS).fillna(0) * 100)
+    top = shares.idxmax()
+    return (f"Finding: the {top} band is the largest, with {shares[top]:.0f}% of the {len(d)} student(s). "
+            f"First {shares['First']:.0f}%, 2:1 {shares['2:1']:.0f}%, 2:2 {shares['2:2']:.0f}%, Third {shares['Third']:.0f}%.")
+
+
+def finding_q2_study(d):
+    m = _band_means(d, "study_hours_num")
+    parts = [f"{b} {v:.1f}" for b, v in m.items() if pd.notna(v)]
+    if not parts:
+        return ""
+    msg = "Finding: average study hours by band: " + ", ".join(parts) + "."
+    if pd.notna(m["First"]) and pd.notna(m["2:2"]):
+        msg += f" First-band students report {m['First']:.1f} hours against {m['2:2']:.1f} for 2:2."
+    return msg
+
+
+def finding_q2_attend(d):
+    m = _band_means(d, "attendance_score")
+    parts = [f"{b} {v:.2f}" for b, v in m.items() if pd.notna(v)]
+    if not parts:
+        return ""
+    msg = "Finding: average attendance score (5 = all lectures): " + ", ".join(parts) + "."
+    if pd.notna(m["First"]) and pd.notna(m["2:2"]):
+        msg += f" Attendance falls from {m['First']:.2f} (First) to {m['2:2']:.2f} (2:2)."
+    return msg
+
+
+def finding_q3_level(d):
+    lv = d.groupby("level")["cgpa_exact"].agg(["mean", "count"]).dropna()
+    if lv.empty:
+        return ""
+    best = lv["mean"].idxmax()
+    return f"Finding: {int(best)} level has the highest average CGPA ({lv.loc[best, 'mean']:.2f}, n = {int(lv.loc[best, 'count'])}). Small groups, so read with care."
+
+
+def finding_q3_dept(d):
+    dp = d.groupby("department_clean")["cgpa_exact"].agg(["mean", "count"])
+    dp = dp[dp["count"] >= 5]
+    if dp.empty:
+        return "Finding: no department has 5 or more students under these filters, so no comparison is made."
+    best = dp["mean"].idxmax()
+    return (f"Finding: among departments with 5+ students, {best} has the highest average CGPA "
+            f"({dp.loc[best, 'mean']:.2f}, n = {int(dp.loc[best, 'count'])}). Treat department gaps with care.")
+
+
+def finding_q4(corr):
+    if corr.empty:
+        return ""
+    k = corr.abs().idxmax()
+    return (f"Finding: the strongest link with CGPA is {FACTORS[k].lower()} (Spearman {corr[k]:+.2f}). "
+            "This is association, not cause: students with low CGPAs may simply rate courses as harder.")
+
+
 app = Dash(__name__, title="What Drives CGPA at Veritas University?")
 server = app.server  # used by gunicorn on Render: gunicorn app:server
 
@@ -135,11 +199,11 @@ app.layout = html.Div(
             style={"display": "flex", "gap": "18px", "flexWrap": "wrap", "background": "#eef5ee", "padding": "12px 16px", "borderRadius": "8px", "marginBottom": "14px"},
         ),
         html.Div(id="kpis", style={"display": "flex", "gap": "12px", "flexWrap": "wrap", "marginBottom": "14px"}),
-        html.Div([panel(dcc.Graph(id="fig-band")), panel(dcc.Graph(id="fig-study")), panel(dcc.Graph(id="fig-attend"))],
+        html.Div([panel([dcc.Graph(id="fig-band"), html.Div(id="txt-q1", style=FIND_STYLE)]), panel([dcc.Graph(id="fig-study"), html.Div(id="txt-q2a", style=FIND_STYLE)]), panel([dcc.Graph(id="fig-attend"), html.Div(id="txt-q2b", style=FIND_STYLE)])],
                  style={"display": "flex", "gap": "12px", "flexWrap": "wrap", "marginBottom": "12px"}),
-        html.Div([panel(dcc.Graph(id="fig-level")), panel(dcc.Graph(id="fig-dept"))],
+        html.Div([panel([dcc.Graph(id="fig-level"), html.Div(id="txt-q3a", style=FIND_STYLE)]), panel([dcc.Graph(id="fig-dept"), html.Div(id="txt-q3b", style=FIND_STYLE)])],
                  style={"display": "flex", "gap": "12px", "flexWrap": "wrap", "marginBottom": "12px"}),
-        html.Div([panel(dcc.Graph(id="fig-corr")),
+        html.Div([panel([dcc.Graph(id="fig-corr"), html.Div(id="txt-q4", style=FIND_STYLE)]),
                   panel([html.Label("Factor to plot against CGPA", style={"fontWeight": "600", "marginLeft": "8px"}),
                          dcc.Dropdown(id="factor", options=[{"label": v, "value": k} for k, v in FACTORS.items()], value="difficulty", clearable=False),
                          dcc.Graph(id="fig-scatter")])],
@@ -148,7 +212,7 @@ app.layout = html.Div(
         html.Div("Classes: First, 2:1, 2:2 or below (Third merged). Exact CGPA was not used as a feature. "
                  "Models were trained on the 100-row dataset with a 70/30 split; the cross-validated column is the steadier figure.",
                  style={"marginBottom": "8px"}),
-        html.Div([panel(dcc.Graph(figure=model_fig)),
+        html.Div([panel([dcc.Graph(figure=model_fig), html.Div("Finding: the random forest predicts the CGPA band best, with 87% test accuracy and 83% cross-validated accuracy, against a 50% baseline. Study hours is its most important feature.", style=FIND_STYLE)]),
                   panel([html.H4("Results table", style={"marginLeft": "8px"}), table(model_results),
                          html.H4("Does the synthetic data change the answer?", style={"marginLeft": "8px", "marginTop": "18px"}),
                          table(honesty),
@@ -171,6 +235,12 @@ app.layout = html.Div(
     Output("fig-dept", "figure"),
     Output("fig-corr", "figure"),
     Output("fig-scatter", "figure"),
+    Output("txt-q1", "children"),
+    Output("txt-q2a", "children"),
+    Output("txt-q2b", "children"),
+    Output("txt-q3a", "children"),
+    Output("txt-q3b", "children"),
+    Output("txt-q4", "children"),
     Input("source", "value"),
     Input("levels", "value"),
     Input("depts", "value"),
@@ -180,7 +250,7 @@ def update(source, levels, depts, factor):
     d = filter_data(source, levels or [], depts or [])
     if d.empty:
         e = empty_fig()
-        return [card("Students", "0")], e, e, e, e, e, e, e
+        return [card("Students", "0")], e, e, e, e, e, e, e, "", "", "", "", "", ""
 
     n = len(d)
     top_band = d["cgpa_band"].value_counts().idxmax()
@@ -228,6 +298,8 @@ def update(source, levels, depts, factor):
         fig_dept.update_layout(xaxis_title="Average CGPA", yaxis_title="", xaxis_range=[0, 5])
         style(fig_dept, "Q3: Average CGPA by department (3+ students)")
 
+    finding_study_txt = finding_q2_study(d)
+    finding_attend_txt = finding_q2_attend(d)
     corr = spearman_with_cgpa(d)
     if corr.empty:
         fig_corr = empty_fig("Not enough data for correlations")
@@ -248,7 +320,8 @@ def update(source, levels, depts, factor):
         style(fig_sc, f"{FACTORS[factor]} against CGPA", height=420)
         fig_sc.update_layout(showlegend=True, legend=dict(orientation="h", y=-0.25, title=""))
 
-    return kpis, fig_band, fig_study, fig_attend, fig_level, fig_dept, fig_corr, fig_sc
+    return (kpis, fig_band, fig_study, fig_attend, fig_level, fig_dept, fig_corr, fig_sc,
+            finding_q1(d), finding_study_txt, finding_attend_txt, finding_q3_level(d), finding_q3_dept(d), finding_q4(corr))
 
 
 if __name__ == "__main__":
