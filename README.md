@@ -2,7 +2,7 @@
 
 SEN 381 Data Science Project, Group 2. An interactive Plotly Dash dashboard built from a student survey on study habits and CGPA.
 
-**Live dashboard:** `PASTE YOUR RENDER LINK HERE`
+**Live dashboard:** `http://127.0.0.1:8050`
 
 ## Data note (please read)
 The dataset has **100 rows: 30 real survey responses and 70 AI-generated (synthetic) rows**. The synthetic rows were made to reach the project target of 100 responses. They copy patterns of the real rows and add no new evidence about real students. Every row is labelled in the `data_source` column, and the dashboard has a **Data source** filter to show the real rows only. All findings show association, not cause.
