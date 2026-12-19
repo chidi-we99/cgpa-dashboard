@@ -1,0 +1,5 @@
+Model,Real rows only (cross-validated),"Train synthetic, test real"
+Baseline (most common),0.5,0.5
+Logistic Regression,0.77,0.83
+Decision Tree,0.78,0.83
+Random Forest,0.82,0.93
